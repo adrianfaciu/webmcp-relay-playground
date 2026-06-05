@@ -38,3 +38,37 @@ Check formatting:
 ```sh
 npm run format:check
 ```
+
+## Browser relay
+
+The MCP server listens for one browser connection at:
+
+```text
+ws://127.0.0.1:8765
+```
+
+Set `WEBMCP_RELAY_PORT` to use a different local port.
+
+The browser publishes its complete current tool list with:
+
+```json
+{
+  "type": "tools.replace",
+  "tools": [
+    {
+      "name": "add_task",
+      "description": "Add a task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" }
+        },
+        "required": ["title"]
+      }
+    }
+  ]
+}
+```
+
+Replacing the list or disconnecting the browser updates MCP tool discovery. Tool
+invocation is not implemented yet.
