@@ -19,8 +19,11 @@ built-in type stripping, so the project does not have a build step.
 
 ## Requirements
 
-- Node.js 24.12 or later
+- Node.js 24.16 or later
 - npm 10 or later
+
+The repository pins Node.js `24.16.0` in `.nvmrc` and `.node-version` for common
+version managers.
 
 ## Development
 
