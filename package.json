@@ -1,5 +1,5 @@
 {
-  "name": "webmcp-relay-playground",
+  "name": "timjs-webmcp-relay",
   "version": "0.1.0",
   "description": "An educational MCP server that relays tools exposed by a local WebMCP-enabled web app.",
   "private": true,
@@ -10,7 +10,9 @@
   },
   "scripts": {
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "start": "node src/server.ts",
+    "typecheck": "tsc"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
