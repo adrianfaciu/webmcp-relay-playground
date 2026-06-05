@@ -1,11 +1,37 @@
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 
 export type ToolsReplaceMessage = {
   type: 'tools.replace';
   tools: Tool[];
 };
 
-export function parseRelayMessage(json: string): ToolsReplaceMessage {
+export type ToolResultMessage = {
+  type: 'tool.result';
+  id: string;
+  result: CallToolResult;
+};
+
+export type ToolErrorMessage = {
+  type: 'tool.error';
+  id: string;
+  error: {
+    message: string;
+  };
+};
+
+export type BrowserMessage =
+  | ToolsReplaceMessage
+  | ToolResultMessage
+  | ToolErrorMessage;
+
+export type ToolCallMessage = {
+  type: 'tool.call';
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+};
+
+export function parseBrowserMessage(json: string): BrowserMessage {
   let value: unknown;
 
   try {
@@ -15,15 +41,27 @@ export function parseRelayMessage(json: string): ToolsReplaceMessage {
   }
 
   if (!isRecord(value)) {
-    throw new Error('Expected a tools.replace message');
+    throw new Error('Relay message must be an object');
   }
 
-  const isToolsReplaceMessage = value.type === 'tools.replace';
-
-  if (!isToolsReplaceMessage) {
-    throw new Error('Expected a tools.replace message');
+  if (value.type === 'tools.replace') {
+    return parseToolsReplaceMessage(value);
   }
 
+  if (value.type === 'tool.result') {
+    return parseToolResultMessage(value);
+  }
+
+  if (value.type === 'tool.error') {
+    return parseToolErrorMessage(value);
+  }
+
+  throw new Error(`Unsupported relay message type: ${String(value.type)}`);
+}
+
+function parseToolsReplaceMessage(
+  value: Record<string, unknown>,
+): ToolsReplaceMessage {
   if (!Array.isArray(value.tools)) {
     throw new Error('tools.replace must include a tools array');
   }
@@ -46,6 +84,52 @@ export function parseRelayMessage(json: string): ToolsReplaceMessage {
   return {
     type: 'tools.replace',
     tools,
+  };
+}
+
+function parseToolResultMessage(
+  value: Record<string, unknown>,
+): ToolResultMessage {
+  if (typeof value.id !== 'string' || value.id.length === 0) {
+    throw new Error('tool.result must include an id');
+  }
+
+  const id = value.id;
+  const result = value.result;
+
+  if (!isRecord(result) || !Array.isArray(result.content)) {
+    throw new Error('tool.result must include a result with content');
+  }
+
+  return {
+    type: 'tool.result',
+    id,
+    result: result as CallToolResult,
+  };
+}
+
+function parseToolErrorMessage(
+  value: Record<string, unknown>,
+): ToolErrorMessage {
+  if (typeof value.id !== 'string' || value.id.length === 0) {
+    throw new Error('tool.error must include an id');
+  }
+
+  const id = value.id;
+  const error = value.error;
+
+  if (!isRecord(error) || typeof error.message !== 'string') {
+    throw new Error('tool.error must include an error message');
+  }
+
+  const errorMessage = error.message;
+
+  return {
+    type: 'tool.error',
+    id,
+    error: {
+      message: errorMessage,
+    },
   };
 }
 

@@ -70,5 +70,46 @@ The browser publishes its complete current tool list with:
 }
 ```
 
-Replacing the list or disconnecting the browser updates MCP tool discovery. Tool
-invocation is not implemented yet.
+Replacing the list or disconnecting the browser updates MCP tool discovery.
+
+When an MCP client invokes a tool, the relay sends:
+
+```json
+{
+  "type": "tool.call",
+  "id": "generated-request-id",
+  "name": "add_task",
+  "arguments": {
+    "title": "Write article"
+  }
+}
+```
+
+The browser replies with an MCP tool result:
+
+```json
+{
+  "type": "tool.result",
+  "id": "generated-request-id",
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Task added"
+      }
+    ]
+  }
+}
+```
+
+Or with an error:
+
+```json
+{
+  "type": "tool.error",
+  "id": "generated-request-id",
+  "error": {
+    "message": "Task title is required"
+  }
+}
+```

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { parseRelayMessage } from '../src/relay/protocol.ts';
+import { parseBrowserMessage } from '../src/relay/protocol.ts';
 
-describe('parseRelayMessage', () => {
+describe('parseBrowserMessage', () => {
   it('parses a tools.replace message', () => {
-    const message = parseRelayMessage(
+    const message = parseBrowserMessage(
       JSON.stringify({
         type: 'tools.replace',
         tools: [
@@ -28,10 +28,41 @@ describe('parseRelayMessage', () => {
     );
 
     assert.equal(message.type, 'tools.replace');
+    assert.equal(message.type, 'tools.replace');
     assert.equal(message.tools[0]?.name, 'add_task');
     assert.deepEqual(message.tools[0]?.annotations, {
       destructiveHint: false,
     });
+  });
+
+  it('parses a tool result', () => {
+    const message = parseBrowserMessage(
+      JSON.stringify({
+        type: 'tool.result',
+        id: 'call-1',
+        result: {
+          content: [{ type: 'text', text: 'Task added' }],
+        },
+      }),
+    );
+
+    assert.equal(message.type, 'tool.result');
+    assert.equal(message.id, 'call-1');
+  });
+
+  it('parses a tool error', () => {
+    const message = parseBrowserMessage(
+      JSON.stringify({
+        type: 'tool.error',
+        id: 'call-1',
+        error: {
+          message: 'Task title is required',
+        },
+      }),
+    );
+
+    assert.equal(message.type, 'tool.error');
+    assert.equal(message.error.message, 'Task title is required');
   });
 
   it('rejects duplicate tool names', () => {
@@ -43,10 +74,10 @@ describe('parseRelayMessage', () => {
       ],
     });
 
-    assert.throws(() => parseRelayMessage(message), Error);
+    assert.throws(() => parseBrowserMessage(message), Error);
   });
 
   it('rejects unsupported messages', () => {
-    assert.throws(() => parseRelayMessage('{"type":"tool.call"}'), Error);
+    assert.throws(() => parseBrowserMessage('{"type":"unknown"}'), Error);
   });
 });

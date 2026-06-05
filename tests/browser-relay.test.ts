@@ -3,26 +3,29 @@ import { afterEach, describe, it } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 
-import { startBrowserRelay } from '../src/relay/browser-relay.ts';
+import {
+  startBrowserRelay,
+  type BrowserRelay,
+} from '../src/relay/browser-relay.ts';
 
 describe('browser relay', () => {
-  let server: WebSocketServer | undefined;
+  let relay: BrowserRelay | undefined;
 
   afterEach(async () => {
-    if (!server) {
+    if (!relay) {
       return;
     }
 
-    server.clients.forEach((browser) => {
+    relay.server.clients.forEach((browser) => {
       browser.terminate();
     });
-    await closeServer(server);
+    await closeServer(relay.server);
   });
 
   it('replaces tools and clears them when the browser disconnects', async () => {
     let browserTools: Tool[] = [];
     let changeCount = 0;
-    server = startBrowserRelay({
+    relay = startBrowserRelay({
       host: '127.0.0.1',
       port: 0,
       onToolsChanged: (tools) => {
@@ -30,10 +33,9 @@ describe('browser relay', () => {
         changeCount += 1;
       },
     });
-    await waitForServer(server);
+    await waitForServer(relay.server);
 
-    const browser = new WebSocket(`ws://127.0.0.1:${getServerPort(server)}`);
-    await waitForEvent(browser, 'open');
+    const browser = await connectBrowser(relay.server);
 
     browser.send(
       JSON.stringify({
@@ -59,16 +61,15 @@ describe('browser relay', () => {
   });
 
   it('rejects a second browser connection', async () => {
-    server = startBrowserRelay({
+    relay = startBrowserRelay({
       host: '127.0.0.1',
       port: 0,
       onToolsChanged: () => {},
     });
-    await waitForServer(server);
+    await waitForServer(relay.server);
 
-    const serverUrl = `ws://127.0.0.1:${getServerPort(server)}`;
-    const firstBrowser = new WebSocket(serverUrl);
-    await waitForEvent(firstBrowser, 'open');
+    const serverUrl = `ws://127.0.0.1:${getServerPort(relay.server)}`;
+    const firstBrowser = await connectBrowser(relay.server);
 
     const secondBrowser = new WebSocket(serverUrl);
     const [code] = await waitForEvent(secondBrowser, 'close');
@@ -77,7 +78,127 @@ describe('browser relay', () => {
     firstBrowser.close();
     await waitForEvent(firstBrowser, 'close');
   });
+
+  it('forwards a successful tool call to the browser', async () => {
+    relay = startBrowserRelay({
+      host: '127.0.0.1',
+      port: 0,
+      onToolsChanged: () => {},
+    });
+    await waitForServer(relay.server);
+
+    const browser = await connectBrowser(relay.server);
+    browser.once('message', (data) => {
+      const call = JSON.parse(data.toString()) as {
+        id: string;
+        name: string;
+        arguments: Record<string, unknown>;
+      };
+
+      assert.equal(call.name, 'add_task');
+      assert.deepEqual(call.arguments, { title: 'Write article' });
+
+      browser.send(
+        JSON.stringify({
+          type: 'tool.result',
+          id: call.id,
+          result: {
+            content: [{ type: 'text', text: 'Task added' }],
+          },
+        }),
+      );
+    });
+
+    const result = await relay.callTool('add_task', {
+      title: 'Write article',
+    });
+
+    assert.deepEqual(result, {
+      content: [{ type: 'text', text: 'Task added' }],
+    });
+  });
+
+  it('rejects a tool call when the browser reports an error', async () => {
+    relay = startBrowserRelay({
+      host: '127.0.0.1',
+      port: 0,
+      onToolsChanged: () => {},
+    });
+    await waitForServer(relay.server);
+
+    const browser = await connectBrowser(relay.server);
+    browser.once('message', (data) => {
+      const call = JSON.parse(data.toString()) as { id: string };
+
+      browser.send(
+        JSON.stringify({
+          type: 'tool.error',
+          id: call.id,
+          error: {
+            message: 'Task title is required',
+          },
+        }),
+      );
+    });
+
+    await assert.rejects(
+      relay.callTool('add_task', {}),
+      /Task title is required/,
+    );
+  });
+
+  it('rejects pending calls when the browser disconnects', async () => {
+    relay = startBrowserRelay({
+      host: '127.0.0.1',
+      port: 0,
+      onToolsChanged: () => {},
+    });
+    await waitForServer(relay.server);
+
+    const browser = await connectBrowser(relay.server);
+    browser.once('message', () => {
+      browser.close();
+    });
+
+    await assert.rejects(
+      relay.callTool('add_task', {}),
+      /Browser disconnected during tool call/,
+    );
+  });
+
+  it('times out when the browser does not respond', async () => {
+    relay = startBrowserRelay({
+      host: '127.0.0.1',
+      port: 0,
+      callTimeoutMs: 10,
+      onToolsChanged: () => {},
+    });
+    await waitForServer(relay.server);
+    await connectBrowser(relay.server);
+
+    await assert.rejects(relay.callTool('add_task', {}), /Tool call timed out/);
+  });
+
+  it('rejects a tool call when no browser is connected', async () => {
+    relay = startBrowserRelay({
+      host: '127.0.0.1',
+      port: 0,
+      onToolsChanged: () => {},
+    });
+    await waitForServer(relay.server);
+
+    await assert.rejects(
+      relay.callTool('add_task', {}),
+      /Browser is not connected/,
+    );
+  });
 });
+
+async function connectBrowser(server: WebSocketServer): Promise<WebSocket> {
+  const browser = new WebSocket(`ws://127.0.0.1:${getServerPort(server)}`);
+  await waitForEvent(browser, 'open');
+  return browser;
+}
 
 function waitForServer(server: WebSocketServer): Promise<void> {
   const isAlreadyListening = server.address() !== null;

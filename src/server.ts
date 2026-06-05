@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
+  CallToolRequestSchema,
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -38,7 +39,45 @@ const browserRelay = startBrowserRelay({
   },
 });
 
-browserRelay.on('listening', () => {
+server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const toolExists = browserTools.some(
+    (tool) => tool.name === request.params.name,
+  );
+
+  if (!toolExists) {
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `Unknown browser tool: "${request.params.name}"`,
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  try {
+    return await browserRelay.callTool(
+      request.params.name,
+      request.params.arguments ?? {},
+    );
+  } catch (error) {
+    const isError = error instanceof Error;
+    const message = isError ? error.message : 'Browser tool call failed';
+
+    return {
+      content: [
+        {
+          type: 'text',
+          text: message,
+        },
+      ],
+      isError: true,
+    };
+  }
+});
+
+browserRelay.server.on('listening', () => {
   console.error(
     `Browser relay listening at ws://${browserRelayHost}:${browserRelayPort}`,
   );
