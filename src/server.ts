@@ -1,9 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import {
+  ListToolsRequestSchema,
+  type Tool,
+} from '@modelcontextprotocol/sdk/types.js';
 
-import { registerToolDiscovery } from './mcp/tool-discovery.ts';
-import { BrowserRelayServer } from './relay/browser-relay-server.ts';
-import { ToolRegistry } from './relay/tool-registry.ts';
+import { startBrowserRelay } from './relay/browser-relay.ts';
 
 const browserRelayHost = '127.0.0.1';
 const browserRelayPort = Number(process.env.WEBMCP_RELAY_PORT ?? 8765);
@@ -13,22 +15,34 @@ const server = new McpServer({
   version: '0.1.0',
 });
 
-const toolRegistry = new ToolRegistry();
-registerToolDiscovery(server, toolRegistry);
+let browserTools: Tool[] = [];
 
-const browserRelay = new BrowserRelayServer({
+// Browser tools are dynamic JSON definitions, so discovery uses the low-level
+// Server API instead of McpServer.registerTool().
+server.server.registerCapabilities({
+  tools: {
+    listChanged: true,
+  },
+});
+
+server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+  tools: browserTools,
+}));
+
+const browserRelay = startBrowserRelay({
   host: browserRelayHost,
   port: browserRelayPort,
-  registry: toolRegistry,
-  onToolsChanged: () => {
+  onToolsChanged: (tools) => {
+    browserTools = tools;
     server.sendToolListChanged();
   },
 });
 
-await browserRelay.start();
-console.error(
-  `Browser relay listening at ws://${browserRelayHost}:${browserRelay.port}`,
-);
+browserRelay.on('listening', () => {
+  console.error(
+    `Browser relay listening at ws://${browserRelayHost}:${browserRelayPort}`,
+  );
+});
 
 const transport = new StdioServerTransport();
 

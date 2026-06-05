@@ -1,18 +1,9 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 
-const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
-
 export type ToolsReplaceMessage = {
   type: 'tools.replace';
   tools: Tool[];
 };
-
-export class RelayProtocolError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'RelayProtocolError';
-  }
-}
 
 export function parseRelayMessage(json: string): ToolsReplaceMessage {
   let value: unknown;
@@ -20,23 +11,37 @@ export function parseRelayMessage(json: string): ToolsReplaceMessage {
   try {
     value = JSON.parse(json);
   } catch {
-    throw new RelayProtocolError('Message must be valid JSON');
+    throw new Error('Message must be valid JSON');
   }
 
-  if (!isRecord(value) || value.type !== 'tools.replace') {
-    throw new RelayProtocolError('Unsupported relay message type');
+  if (!isRecord(value)) {
+    throw new Error('Expected a tools.replace message');
+  }
+
+  const isToolsReplaceMessage = value.type === 'tools.replace';
+
+  if (!isToolsReplaceMessage) {
+    throw new Error('Expected a tools.replace message');
   }
 
   if (!Array.isArray(value.tools)) {
-    throw new RelayProtocolError('tools.replace must include a tools array');
+    throw new Error('tools.replace must include a tools array');
   }
 
-  const tools = value.tools.map(parseTool);
-  const names = new Set(tools.map((tool) => tool.name));
+  const tools = value.tools;
+  const toolNames = new Set<string>();
 
-  if (names.size !== tools.length) {
-    throw new RelayProtocolError('Tool names must be unique');
-  }
+  tools.forEach((tool, index) => {
+    validateTool(tool, index);
+
+    const isDuplicateName = toolNames.has(tool.name);
+
+    if (isDuplicateName) {
+      throw new Error(`Duplicate tool name: "${tool.name}"`);
+    }
+
+    toolNames.add(tool.name);
+  });
 
   return {
     type: 'tools.replace',
@@ -44,67 +49,31 @@ export function parseRelayMessage(json: string): ToolsReplaceMessage {
   };
 }
 
-function parseTool(value: unknown): Tool {
-  if (!isRecord(value)) {
-    throw new RelayProtocolError('Each tool must be an object');
+function validateTool(value: unknown, index: number): asserts value is Tool {
+  const isToolObject = isRecord(value);
+
+  if (!isToolObject) {
+    throw new Error(`Tool at index ${index} must be an object`);
   }
 
-  if (typeof value.name !== 'string' || !TOOL_NAME_PATTERN.test(value.name)) {
-    throw new RelayProtocolError(`Invalid tool name: ${String(value.name)}`);
+  const hasName = typeof value.name === 'string' && value.name.length > 0;
+
+  if (!hasName) {
+    throw new Error(`Tool at index ${index} must have a non-empty name`);
   }
 
-  if (
-    value.description !== undefined &&
-    typeof value.description !== 'string'
-  ) {
-    throw new RelayProtocolError(
-      `Tool "${value.name}" has an invalid description`,
-    );
+  const inputSchema = value.inputSchema;
+  const hasInputSchema = isRecord(inputSchema);
+
+  if (!hasInputSchema) {
+    throw new Error(`Tool "${value.name}" must have an object inputSchema`);
   }
 
-  if (value.title !== undefined && typeof value.title !== 'string') {
-    throw new RelayProtocolError(`Tool "${value.name}" has an invalid title`);
+  const hasObjectInputSchema = inputSchema.type === 'object';
+
+  if (!hasObjectInputSchema) {
+    throw new Error(`Tool "${value.name}" must have an object inputSchema`);
   }
-
-  const inputSchema = parseInputSchema(value.name, value.inputSchema);
-
-  return {
-    name: value.name,
-    inputSchema,
-    ...(value.title === undefined ? {} : { title: value.title }),
-    ...(value.description === undefined
-      ? {}
-      : { description: value.description }),
-  };
-}
-
-function parseInputSchema(
-  toolName: string,
-  value: unknown,
-): Tool['inputSchema'] {
-  if (!isRecord(value) || value.type !== 'object') {
-    throw new RelayProtocolError(
-      `Tool "${toolName}" must have an object inputSchema`,
-    );
-  }
-
-  if (value.properties !== undefined && !isRecord(value.properties)) {
-    throw new RelayProtocolError(
-      `Tool "${toolName}" has invalid inputSchema properties`,
-    );
-  }
-
-  if (
-    value.required !== undefined &&
-    (!Array.isArray(value.required) ||
-      !value.required.every((item) => typeof item === 'string'))
-  ) {
-    throw new RelayProtocolError(
-      `Tool "${toolName}" has an invalid required list`,
-    );
-  }
-
-  return value as Tool['inputSchema'];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

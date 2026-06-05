@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import {
-  parseRelayMessage,
-  RelayProtocolError,
-} from '../src/relay/protocol.ts';
+import { parseRelayMessage } from '../src/relay/protocol.ts';
 
 describe('parseRelayMessage', () => {
   it('parses a tools.replace message', () => {
@@ -15,6 +12,9 @@ describe('parseRelayMessage', () => {
           {
             name: 'add_task',
             description: 'Add a task',
+            annotations: {
+              destructiveHint: false,
+            },
             inputSchema: {
               type: 'object',
               properties: {
@@ -29,6 +29,9 @@ describe('parseRelayMessage', () => {
 
     assert.equal(message.type, 'tools.replace');
     assert.equal(message.tools[0]?.name, 'add_task');
+    assert.deepEqual(message.tools[0]?.annotations, {
+      destructiveHint: false,
+    });
   });
 
   it('rejects duplicate tool names', () => {
@@ -40,13 +43,10 @@ describe('parseRelayMessage', () => {
       ],
     });
 
-    assert.throws(() => parseRelayMessage(message), RelayProtocolError);
+    assert.throws(() => parseRelayMessage(message), Error);
   });
 
   it('rejects unsupported messages', () => {
-    assert.throws(
-      () => parseRelayMessage('{"type":"tool.call"}'),
-      RelayProtocolError,
-    );
+    assert.throws(() => parseRelayMessage('{"type":"tool.call"}'), Error);
   });
 });
