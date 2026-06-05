@@ -1,22 +1,25 @@
 # WebMCP Relay Playground
 
-An educational project that explores how an MCP server can relay tools exposed by
-a web application running in a local browser.
+An educational Node.js MCP server that relays tools exposed by an external
+WebMCP-enabled web application running in a local browser.
 
 ## Planned architecture
 
-The project will contain three small parts:
+This repository contains only the Node.js relay:
 
 - `src/mcp/` exposes browser tools to MCP clients over stdio.
 - `src/relay/` manages the local WebSocket connection and relay protocol.
-- `web/` contains the example web application and its WebMCP bridge.
 
-Implementation will be added incrementally so each step can be explained and
-tested independently.
+The WebMCP-enabled web application is external to this repository. It connects to
+the relay over a localhost WebSocket.
+
+The implementation will be added incrementally so each step can be explained and
+tested independently. Node.js executes the TypeScript source directly using its
+built-in type stripping, so the project does not have a build step.
 
 ## Requirements
 
-- Node.js 20 or later
+- Node.js 24.12 or later
 - npm 10 or later
 
 ## Development
