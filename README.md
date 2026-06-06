@@ -130,6 +130,12 @@ The example deliberately does not use `navigator.modelContextTesting`.
 const relayUrl = 'ws://127.0.0.1:8765';
 const reconnectDelayMs = 1_000;
 const modelContext = document.modelContext || navigator.modelContext;
+const annotationNames = [
+  'readOnlyHint',
+  'destructiveHint',
+  'idempotentHint',
+  'openWorldHint',
+];
 
 if (
   !modelContext ||
@@ -139,79 +145,73 @@ if (
   throw new Error('This browser does not expose the required WebMCP APIs');
 }
 
-let socket;
+let activeConnection;
 let reconnectTimer;
 
 function connectToRelay() {
   clearTimeout(reconnectTimer);
-  socket = new WebSocket(relayUrl);
+  const connection = new WebSocket(relayUrl);
+  activeConnection = connection;
 
-  socket.addEventListener('open', publishTools);
+  connection.addEventListener('open', () => publishTools(connection));
+  connection.addEventListener('message', ({ data }) =>
+    handleToolCall(connection, data),
+  );
+  connection.addEventListener('error', () => connection.close());
+  connection.addEventListener('close', () => {
+    const isCurrentConnection = activeConnection === connection;
 
-  socket.addEventListener('message', async ({ data }) => {
-    let message;
-
-    try {
-      message = JSON.parse(data);
-      validateToolCall(message);
-
-      const tools = await getPageTools();
-      const tool = tools.find((candidate) => candidate.name === message.name);
-
-      if (!tool) {
-        throw new Error(`Unknown WebMCP tool: "${message.name}"`);
-      }
-
-      const value = await modelContext.executeTool(
-        tool,
-        JSON.stringify(message.arguments),
-      );
-
-      send({
-        type: 'tool.result',
-        id: message.id,
-        result: {
-          content: [
-            {
-              type: 'text',
-              text: formatResult(value),
-            },
-          ],
-        },
-      });
-    } catch (error) {
-      const id = message?.id;
-      const hasRequestId = typeof id === 'string' && id.length > 0;
-
-      if (!hasRequestId) {
-        console.error('Ignoring invalid relay message', error);
-        return;
-      }
-
-      send({
-        type: 'tool.error',
-        id,
-        error: {
-          message: error instanceof Error ? error.message : String(error),
-        },
-      });
+    if (isCurrentConnection) {
+      reconnectTimer = setTimeout(connectToRelay, reconnectDelayMs);
     }
   });
-
-  socket.addEventListener('close', scheduleReconnect);
-  socket.addEventListener('error', () => socket.close());
 }
 
-function scheduleReconnect() {
-  clearTimeout(reconnectTimer);
-  reconnectTimer = setTimeout(connectToRelay, reconnectDelayMs);
+async function handleToolCall(connection, data) {
+  let call;
+
+  try {
+    call = parseToolCall(data);
+    const tools = await getPageTools();
+    const tool = tools.find((candidate) => candidate.name === call.name);
+
+    if (!tool) {
+      throw new Error(`Unknown WebMCP tool: "${call.name}"`);
+    }
+
+    const value = await modelContext.executeTool(
+      tool,
+      JSON.stringify(call.arguments),
+    );
+
+    send(connection, {
+      type: 'tool.result',
+      id: call.id,
+      result: {
+        content: [{ type: 'text', text: formatResult(value) }],
+      },
+    });
+  } catch (error) {
+    if (!call) {
+      console.error('Ignoring invalid relay message', error);
+      return;
+    }
+
+    send(connection, {
+      type: 'tool.error',
+      id: call.id,
+      error: {
+        message: error instanceof Error ? error.message : String(error),
+      },
+    });
+  }
 }
 
-async function publishTools() {
+async function publishTools(connection = activeConnection) {
   try {
     const tools = await getPageTools();
 
-    send({
+    send(connection, {
       type: 'tools.replace',
       tools: tools.map(toSerializableTool),
     });
@@ -227,23 +227,25 @@ async function getPageTools() {
 }
 
 function toSerializableTool(tool) {
-  const serializedTool = {
+  return {
     name: tool.name,
+    title: tool.title,
     description: tool.description,
     inputSchema: parseInputSchema(tool.inputSchema),
+    annotations: getSupportedAnnotations(tool.annotations),
   };
+}
 
-  if (typeof tool.title === 'string') {
-    serializedTool.title = tool.title;
+function getSupportedAnnotations(annotations = {}) {
+  const supportedAnnotations = {};
+
+  for (const name of annotationNames) {
+    if (typeof annotations[name] === 'boolean') {
+      supportedAnnotations[name] = annotations[name];
+    }
   }
 
-  if (tool.annotations?.readOnlyHint === true) {
-    serializedTool.annotations = {
-      readOnlyHint: true,
-    };
-  }
-
-  return serializedTool;
+  return supportedAnnotations;
 }
 
 function parseInputSchema(inputSchema) {
@@ -258,11 +260,12 @@ function parseInputSchema(inputSchema) {
   return JSON.parse(inputSchema);
 }
 
-function validateToolCall(message) {
-  const isObject =
+function parseToolCall(data) {
+  const message = JSON.parse(data);
+  const isMessageObject =
     typeof message === 'object' && message !== null && !Array.isArray(message);
 
-  if (!isObject || message.type !== 'tool.call') {
+  if (!isMessageObject || message.type !== 'tool.call') {
     throw new Error('Expected a tool.call message');
   }
 
@@ -276,6 +279,8 @@ function validateToolCall(message) {
   if (!hasId || !hasName || !hasArguments) {
     throw new Error('tool.call requires an id, name, and arguments object');
   }
+
+  return message;
 }
 
 function formatResult(value) {
@@ -291,15 +296,15 @@ function formatResult(value) {
   }
 }
 
-function send(message) {
-  const isConnected = socket?.readyState === WebSocket.OPEN;
+function send(connection, message) {
+  const isConnected = connection?.readyState === WebSocket.OPEN;
 
   if (isConnected) {
-    socket.send(JSON.stringify(message));
+    connection.send(JSON.stringify(message));
   }
 }
 
-modelContext.addEventListener('toolchange', publishTools);
+modelContext.addEventListener('toolchange', () => publishTools());
 connectToRelay();
 ```
 
